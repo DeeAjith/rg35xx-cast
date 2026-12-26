@@ -1,0 +1,7 @@
+target/
+dist/
+*.app/
+*.apk
+tv/build/
+guide/
+.DS_Store

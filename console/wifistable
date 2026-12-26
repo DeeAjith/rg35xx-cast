@@ -1,0 +1,22 @@
+#!/bin/sh
+# Knulli user service: keeps Wi-Fi power saving off and notes every access point change or dropout in logs/wifi.log
+PID=/var/run/wifistable.pid; LOG=/userdata/system/logs/wifi.log
+watch() {
+  old=""
+  while :; do
+    iw dev wlan0 get power_save 2>/dev/null | grep -q "on$" && iw dev wlan0 set power_save off
+    now=$(iw dev wlan0 link 2>/dev/null | awk '/^Connected/{a=$3} /freq/{f=$2} END{print a?a" "f" MHz":"not connected"}')
+    if [ "$now" != "$old" ]; then
+      echo "$(date '+%F %T') $now $(iw dev wlan0 link | awk '/signal/{print $2" dBm"}')" >> $LOG; old=$now
+      tail -n 500 $LOG > $LOG.tmp && mv $LOG.tmp $LOG
+    fi
+    sleep 5
+  done
+}
+case "$1" in
+  start) start-stop-daemon -S -b -m -p $PID -x /bin/sh -- "$0" watch ;;
+  stop) start-stop-daemon -K -p $PID; rm -f $PID ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  watch) watch ;;
+  *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

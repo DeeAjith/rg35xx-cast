@@ -1,0 +1,26 @@
+name: test
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev xvfb libturbojpeg libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+      - run: cargo test --release --locked --lib --bin rgcast-view
+      - if: runner.os == 'Linux'
+        name: Linux app shows the sender's test picture
+        run: |
+          cargo test --release --locked --bin rgcast-send
+          cargo build --release --locked
+          target/release/rgcast-send --test & sleep 1
+          timeout 12 xvfb-run -a target/release/rgcast-view 127.0.0.1 --test | tee out.txt || true
+          awk '/fps/ && $1 >= 30 {n++} END {print n+0, "good seconds"; exit n < 5}' out.txt
+  tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: javac -d /tmp/t tv/src/com/rgcast/tv/{Wire,Settings}.java tv/test/WireTest.java && java -cp /tmp/t com.rgcast.tv.WireTest
