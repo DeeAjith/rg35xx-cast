@@ -46,6 +46,5 @@ cat > "$A/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleName</key><string>RG35XX Cast</string><key>CFBundleDisplayName</key><string>RG35XX Cast</string><key>CFBundleIdentifier</key><string>local.rg35xx.cast</string><key>CFBundleExecutable</key><string>rgcast-view</string><key>CFBundleIconFile</key><string>icon</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>$V</string><key>CFBundleVersion</key><string>$V</string><key>LSApplicationCategoryType</key><string>public.app-category.games</string><key>NSHighResolutionCapable</key><true/><key>LSMinimumSystemVersion</key><string>13.0</string><key>NSLocalNetworkUsageDescription</key><string>Finds your console on this Wi-Fi and shows its screen.</string></dict></plist>
 P
 xattr -cr "RG35XX Cast.app"; codesign -s - -f "RG35XX Cast.app" 2>/dev/null; codesign --verify --strict "RG35XX Cast.app"
-mkdir "$T/d"; cp -R "RG35XX Cast.app" "$T/d/"; ln -s /Applications "$T/d/Applications"
-hdiutil create -quiet -ov -fs HFS+ -format UDZO -volname "RG35XX Cast" -srcfolder "$T/d" dist/rg35xx-cast-mac.dmg
+uvx -q --with pillow dmgbuild -s mac/dmg.py "RG35XX Cast" dist/rg35xx-cast-mac.dmg >/dev/null
 echo "built RG35XX Cast.app and dist/rg35xx-cast-mac.dmg"
