@@ -7,9 +7,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev xvfb libturbojpeg libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+        run: sudo apt-get update -q && sudo apt-get install -qy libasound2-dev xvfb libturbojpeg0-dev libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - run: cargo test --release --locked --lib --bin rgcast-view
       - if: runner.os == 'Linux'
         name: Linux app shows the sender's test picture
@@ -22,5 +22,5 @@ jobs:
   tv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: javac -d /tmp/t tv/src/com/rgcast/tv/{Wire,Settings}.java tv/test/WireTest.java && java -cp /tmp/t com.rgcast.tv.WireTest
