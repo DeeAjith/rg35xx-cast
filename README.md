@@ -2,11 +2,12 @@
 
 # RG35XX Cast
 
-Play on your Anbernic RG35XX Pro and see it on a TV or computer, over Wi-Fi, with sound. Nothing goes through the internet: the console sends its picture straight to the app.
+Play on your Anbernic RG35XX Pro and see it on a TV or computer, over Wi-Fi or a USB cable, with sound. Nothing goes through the internet: the console sends its picture straight to the app.
 
 - **Fast.** 60 frames a second at the console's own 640x480. A part of the picture that stops moving turns pixel-exact.
 - **Finds the console by itself** when both are on the same network.
 - **Hold MENU** on the console for options: turn its display off while you play on the TV, choose where the sound plays, stop sharing.
+- **Works over a USB cable too**, on Android TV, Mac and Linux. No Wi-Fi needed.
 - **Settings in every app**: picture quality, resolution, 60 or 30 frames, sound, volume and delay.
 
 View only: you play with the console's own buttons.
@@ -36,12 +37,14 @@ Made and tested on the RG35XX Pro with [Knulli](https://knulli.org) scarab. Othe
    cd /userdata && tar xzf rg35xx-cast-console.tar.gz && sh rg35xx-cast-console/install.sh
    ```
 
-It adds a user service called `rgcast` and a **TV Share** entry in Ports. To remove it, run `knulli-services disable rgcast` and delete `/userdata/system/rgcast`, `/userdata/system/services/rgcast` and `/userdata/roms/ports/TV Share.sh`.
+It adds a user service called `rgcast` and a **TV Share** entry in Ports. To remove it, run `knulli-services disable rgcast` and delete `/userdata/system/rgcast`, `/userdata/system/services/rgcast`, `/userdata/roms/ports/TV Share.sh` and `/userdata/roms/ports/TV Share USB.sh`.
 
 ## Use it
 
 1. On the console, hold **MENU** for a second, let go, and choose **Turn on TV Share**. It is off after every restart.
 2. Open RG35XX Cast on the TV or computer.
+
+**With a USB cable:** connect the console's USB-C port to the TV box or computer, then open **Ports > TV Share USB** on the console. Open it again to stop. The app uses the cable by itself and goes back to Wi-Fi when you unplug it. To stay on Wi-Fi on a computer, press S and set **Connection** to **Wi-Fi**. On Linux your user needs access to the USB device (a udev rule for `1d6b:0105`). Windows is untested.
 
 | Keys on a computer | |
 | --- | --- |

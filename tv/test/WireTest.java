@@ -18,6 +18,8 @@ public class WireTest {
         b[20] = 'b'; check(new String(j.push(5, 0, 1, 3, b, 21)).equals("abc"), "join");
         byte[] s = Wire.status(7, 9, 3, (byte) 1, new int[]{1, 2});
         check(s.length == 26 && Wire.i32(s, 4) == 7 && Wire.i32(s, 22) == 2 && s[17] == 2, "status");
+        byte[] q = {2, 0, 'a', 'b', 0, 0, 1, 0, 'c', 9, 0, 'd'};
+        check(Wire.batched(q, 0, 12) == 2 && Wire.batched(q, 4, 12) == 0 && Wire.batched(q, 6, 12) == 1 && Wire.batched(q, 9, 12) == -1 && Wire.batched(q, 12, 12) == -1 && Wire.batched(q, 0, -1) == -1, "usb batch");
         Settings a1 = new Settings(), a2 = new Settings(); check(a1.flags() == 1, "default flags");
         a1.change(0, 0); a1.change(1, 1); a1.change(3, -1); check(a1.flags() == (1 | 1 << 1 | 1 << 3) && a1.volume() == .75f, "flags");
         a2.load(a1.save()); check(java.util.Arrays.equals(a1.pick, a2.pick), "saved settings");

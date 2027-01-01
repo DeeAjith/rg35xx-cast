@@ -3,12 +3,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rgcast::{settings::{self, Settings}, *};
-use std::{collections::VecDeque, net::{SocketAddr, UdpSocket}, num::NonZeroU32, path::PathBuf, sync::{Arc, Mutex}, thread, time::{Duration, Instant}};
+use std::{collections::VecDeque, net::{SocketAddr, UdpSocket}, num::NonZeroU32, path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex}, thread, time::{Duration, Instant}};
 use winit::{application::ApplicationHandler, dpi::LogicalSize, event::{ElementState, MouseButton, WindowEvent}, event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}, keyboard::{Key, NamedKey}, window::{Fullscreen, Window, WindowId}};
 
 #[derive(Default)]
 struct Picture { w: usize, h: usize, px: Vec<u32> }
-enum Msg { Draw, Title(String), Numbers(f32, f32, u32) } // frames and Mbit a second, packets lost
+enum Msg { Draw, Title(String), Numbers(f32, f32, u32, bool) } // frames and Mbit a second, packets lost, over USB
 struct Sound { q: VecDeque<f32>, playing: bool, gaps: u32, hold: usize, gain: f32 } // hold: samples in hand before playing
 const SLACK: usize = 48 * 2 * 75; // this much further behind than `hold`: skip ahead
 impl Sound {
@@ -29,6 +29,7 @@ fn main() {
     let (pic, sound, share) = (Arc::new(Mutex::new(Picture::default())), Arc::new(Mutex::new(Sound { q: VecDeque::new(), playing: false, gaps: 0, hold: 0, gain: 1.0 })), Arc::new(Mutex::new(set)));
     sound.lock().unwrap().set(&set);
     { let (p, s, on, out, test) = (pic.clone(), sound.clone(), share.clone(), el.create_proxy(), a.iter().any(|x| x == "--test")); thread::spawn(move || net(host, p, s, on, out, test)); }
+    if host.is_none() { thread::spawn(cable); }
     let _stream = speaker(sound.clone());
     el.run_app(&mut App { pic, sound, share, set, menu: None, numbers: String::new(), at: (0.0, 0.0), area: (0, 0, 1, 1), win: None, surf: None }).expect("window");
 }
@@ -83,6 +84,48 @@ impl Awake {
 #[cfg(not(windows))]
 impl Drop for Awake { fn drop(&mut self) { if let Some(mut c) = self.0.take() { drop(c.stdin.take()); if cfg!(target_os = "macos") { c.kill().ok(); } c.wait().ok(); } } }
 
+/// The console is on a USB cable. It is then used instead of Wi-Fi, unless the settings say otherwise.
+static WIRED: AtomicBool = AtomicBool::new(false);
+
+/// Carries the console's packets between the USB cable and a local UDP port, so `net` works the same as over Wi-Fi (other end: console/usbshare.py).
+fn cable() {
+    use nusb::{transfer::{Buffer, Bulk, In, Out, TransferError}, MaybeFuture};
+    let link = || -> Option<()> {
+        let d = nusb::list_devices().wait().ok()?.find(|d| (d.vendor_id(), d.product_id()) == (0x1d6b, 0x0105) && d.interfaces().any(|i| (i.class(), i.subclass(), i.protocol()) == (0xff, 0x52, 0x47)))?;
+        let face = d.open().wait().ok()?.claim_interface(0).wait().map_err(|e| eprintln!("usb: {e}")).ok()?;
+        let all: Vec<u8> = face.descriptor()?.endpoints().map(|e| e.address()).collect(); let at = |i: bool| all.iter().copied().find(|a| (a & 0x80 != 0) == i); // the console's kernel numbers them as it likes
+        let (mut down, mut up) = (face.endpoint::<Bulk, In>(at(true)?).ok()?, face.endpoint::<Bulk, Out>(at(false)?).ok()?);
+        let sock = UdpSocket::bind(("127.0.0.1", PORT)).map_err(|e| eprintln!("usb: {e}")).ok()?; sock.set_read_timeout(Some(Duration::from_millis(200))).ok()?;
+        let viewer = Mutex::new(None); WIRED.store(true, Relaxed);
+        thread::scope(|s| {
+            s.spawn(|| { let mut b = [0u8; 512]; while WIRED.load(Relaxed) { if let Ok((n, from)) = sock.recv_from(&mut b) {
+                *viewer.lock().unwrap() = Some(from); up.transfer_blocking(b[..n].to_vec().into(), Duration::from_millis(200));
+            } } });
+            for _ in 0..8 { down.submit(Buffer::new(16384)) }
+            loop {
+                let Some(c) = down.wait_next_complete(Duration::from_secs(1)) else { continue };
+                match c.status { Ok(()) => {} Err(TransferError::Stall) => { down.cancel_all(); break } Err(_) => break }
+                if let Some(to) = *viewer.lock().unwrap() { for p in batched(&c.buffer) { sock.send_to(p, to).ok(); } }
+                let mut b = c.buffer; b.clear(); down.submit(b);
+            }
+            WIRED.store(false, Relaxed);
+        });
+        Some(())
+    };
+    loop { link(); thread::sleep(Duration::from_secs(1)) }
+}
+/// The packets in one USB transfer: [u16 length][packet]..., where a zero length is padding.
+fn batched(mut b: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || loop { let n = u16_at(b, 0)? as usize; let p = b.get(2..2 + n)?; b = &b[2 + n..]; if n > 0 { return Some(p) } })
+}
+#[cfg(test)]
+#[test]
+fn usb_batches() {
+    let all = |b: &[u8]| batched(b).map(<[u8]>::to_vec).collect::<Vec<_>>();
+    assert_eq!(all(b"\x02\0ab\x01\0c\0\0"), [b"ab".to_vec(), b"c".to_vec()]);
+    assert_eq!(all(b"\x01\0a\x09\0cut"), [b"a".to_vec()]); assert!(all(b"").is_empty() && all(b"\x01").is_empty());
+}
+
 fn net(fixed: Option<SocketAddr>, pic: Arc<Mutex<Picture>>, sound: Arc<Mutex<Sound>>, share: Arc<Mutex<Settings>>, out: EventLoopProxy<Msg>, test: bool) {
     let sock = UdpSocket::bind("0.0.0.0:0").expect("udp socket"); sock.set_broadcast(true).ok(); sock.set_read_timeout(Some(Duration::from_millis(4))).ok();
     socket2::SockRef::from(&sock).set_recv_buffer_size(4 << 20).ok();
@@ -94,8 +137,10 @@ fn net(fixed: Option<SocketAddr>, pic: Arc<Mutex<Picture>>, sound: Arc<Mutex<Sou
     wait(false); let mut awake = None; // a computer nobody touches would switch its screen off mid-game
     loop {
         let got = sock.recv_from(&mut buf).ok();
-        let now = Instant::now();
+        let now = Instant::now(); let plugged = WIRED.load(Relaxed); let wired = plugged && !share.lock().unwrap().wifi(); let ok = |a: &SocketAddr| !plugged || a.ip().is_loopback() == wired;
+        if peer.is_some_and(|p| !ok(&p)) { peer = None; searching = true; dirty = false; hello = now - Duration::from_secs(9) } // the cable was plugged in, or the setting changed
         if let Some((n, from)) = got {
+            if !ok(&from) { continue }
             let b = &buf[..n];
             if b.first() == Some(&INFO) && n == 13 && peer.is_none_or(|p| p == from) {
                 let (s, w, h) = (u32_at(b, 1).unwrap(), u32_at(b, 5).unwrap() as usize, u32_at(b, 9).unwrap() as usize);
@@ -134,12 +179,12 @@ fn net(fixed: Option<SocketAddr>, pic: Arc<Mutex<Picture>>, sound: Arc<Mutex<Sou
             if now - heard > Duration::from_secs(2) { peer = None; searching = true; dirty = false; wait(true); awake = None; }
         } else if now - hello > Duration::from_millis(500) {
             hello = now; let m = { let s = share.lock().unwrap(); Status { audio: s.volume() > 0.0, opts: s.opts(), ..Default::default() } }.encode();
-            match fixed { Some(f) => { sock.send_to(&m, f).ok(); } None => { sock.send_to(&m, ("255.255.255.255", PORT)).ok(); sock.send_to(&m, ("127.0.0.1", PORT)).ok(); } }
+            match fixed { Some(f) => { sock.send_to(&m, f).ok(); } None => { if !wired { sock.send_to(&m, ("255.255.255.255", PORT)).ok(); } if wired || !plugged { sock.send_to(&m, ("127.0.0.1", PORT)).ok(); } } }
         }
         if sec.elapsed() >= Duration::from_secs(1) {
             let e = sec.elapsed().as_secs_f32();
-            if peer.is_some() { out.send_event(Msg::Numbers(frames as f32 / e, bytes as f32 * 8.0 / e / 1e6, gone)).ok(); }
-            if test { let mut s = sound.lock().unwrap(); println!("{:.0} fps, {:.1} Mbit/s, bands exact/jpeg {}/{}, packets lost {}, sound {} ms gaps {}", frames as f32 / e, bytes as f32 * 8.0 / e / 1e6, kinds[0], kinds[1], gone, s.q.len() / 96, s.gaps); s.gaps = 0; }
+            if peer.is_some() { out.send_event(Msg::Numbers(frames as f32 / e, bytes as f32 * 8.0 / e / 1e6, gone, wired)).ok(); }
+            if test { let mut s = sound.lock().unwrap(); println!("{} {:.0} fps, {:.1} Mbit/s, bands exact/jpeg {}/{}, packets lost {}, sound {} ms gaps {}", if wired { "usb" } else { "wifi" }, frames as f32 / e, bytes as f32 * 8.0 / e / 1e6, kinds[0], kinds[1], gone, s.q.len() / 96, s.gaps); s.gaps = 0; }
             (sec, frames, bytes, kinds, gone) = (Instant::now(), 0, 0, [0; 2], 0);
         }
     }
@@ -243,7 +288,7 @@ impl ApplicationHandler<Msg> for App {
         match m {
             Msg::Draw => w.request_redraw(),
             Msg::Title(t) => { w.set_title(&format!("RG35XX Cast  ·  {t}")); self.numbers.clear() }
-            Msg::Numbers(fps, mbit, lost) => { w.set_title(&format!("RG35XX Cast  ·  {fps:.0} fps  ·  S: settings")); self.numbers = format!("{fps:.0} fps   {mbit:.1} Mbit/s   {lost} lost"); if self.menu.is_some() { w.request_redraw() } }
+            Msg::Numbers(fps, mbit, lost, usb) => { w.set_title(&format!("RG35XX Cast  ·  {fps:.0} fps{}  ·  S: settings", if usb { "  ·  USB" } else { "" })); self.numbers = format!("{fps:.0} fps   {mbit:.1} Mbit/s   {lost} lost"); if self.menu.is_some() { w.request_redraw() } }
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {

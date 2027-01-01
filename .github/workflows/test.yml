@@ -18,7 +18,7 @@ jobs:
           cargo build --release --locked
           target/release/rgcast-send --test & sleep 1
           timeout 12 xvfb-run -a target/release/rgcast-view 127.0.0.1 --test | tee out.txt || true
-          awk '/fps/ && $1 >= 30 {n++} END {print n+0, "good seconds"; exit n < 5}' out.txt
+          awk '/fps/ && $2 >= 30 {n++} END {print n+0, "good seconds"; exit n < 5}' out.txt
   tv:
     runs-on: ubuntu-latest
     steps:

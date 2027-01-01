@@ -20,6 +20,9 @@ final class Wire {
         return o;
     }
 
+    /** Size of the packet at `at` in a USB batch of n bytes ([u16 size][packet]...), or -1 at its end. */
+    static int batched(byte[] b, int at, int n) { if (at + 2 > n) return -1; int len = u16(b, at); return at + 2 + len > n ? -1 : len; }
+
     /** One LZ4 block. Returns the unpacked size, or -1 if the data is damaged or does not fit. */
     static int unlz4(byte[] in, int n, byte[] out) {
         int i = 0, o = 0;

@@ -16,7 +16,7 @@ fi
 if want windows; then
   sips -z 256 256 -s format ico mac/icon.png --out "$T/icon.ico" >/dev/null
   echo '1 ICON "icon.ico"' > "$T/app.rc"; (cd "$T"; uvx -q --from ziglang python-zig rc /:auto-includes none app.rc app.res)
-  RUSTFLAGS="$RUSTFLAGS -C link-arg=$T/app.res" zig cargo-zigbuild zigbuild --release --bin rgcast-view --target x86_64-pc-windows-gnu
+  (RUSTFLAGS="$RUSTFLAGS -C link-arg=$T/app.res"; zig cargo-zigbuild zigbuild --release --bin rgcast-view --target x86_64-pc-windows-gnu) # in brackets, or sh keeps the flag for Linux
   cp target/x86_64-pc-windows-gnu/release/rgcast-view.exe dist/rg35xx-cast-windows.exe
 fi
 
